@@ -6,8 +6,6 @@ name: Build estático y publicación en GitHub Pages
 on:
   push:
     branches: [main]
-  schedule:
-    - cron: '40 5 * * *'   # a diario: refleja los releases nuevos del repo de datos
   workflow_dispatch:
 
 permissions:
