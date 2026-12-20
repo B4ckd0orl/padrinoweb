@@ -15,8 +15,8 @@ declare(strict_types=1);
      se añaden como fuentes propias etiquetadas como ZSTD.
    ============================================================ */
 
-/** Versión del formato de caché (invalida cachés antiguas: filtro de hosts + orden por velocidad). */
-const RELS_CACHE_V = 6;
+/** Versión del formato de caché (invalida cachés antiguas: filtro de hosts + orden por velocidad + dedupe por URL con vueltas alternas). */
+const RELS_CACHE_V = 7;
 
 /** Versión del índice de fuentes externas (cache/fuentes/externos.json). */
 const EXTS_CACHE_V = 1;
@@ -422,24 +422,39 @@ function cargar_descargas(string $id, ?array $zstd = null): array
         return $rango($a) <=> $rango($b);
     });
 
-    $seen = []; $out = [];
+    // una por URL, alternando proveedores: en la 1ª vuelta entra el mejor
+    // enlace de cada host, en la 2ª el siguiente… Así ningún host se come
+    // todas las plazas y salen también las variantes de un mismo host
+    // (FAT/SLIM, PRO, backports…) de juegos con un solo proveedor.
+    $grupos = [];
     foreach ($ok as $r) {
-        $prov = strtolower((string)($r['provider'] ?? 'x'));
-        if (isset($seen[$prov])) continue;
-        $seen[$prov] = true;
-        $size = isset($r['sizeBytes']) && is_numeric($r['sizeBytes']) && $r['sizeBytes'] > 0
-            ? round((float)$r['sizeBytes'] / 1073741824, 2) : null;
-        $out[] = [
-            'provider' => (string)($r['provider'] ?? ''),
-            'label'    => texto_visible((string)((string)($r['label'] ?? '') !== '' ? $r['label'] : ($r['provider'] ?? ''))),
-            'url'      => (string)$r['url'],
-            'sizeGb'   => $size,
-            'flow'     => (string)($r['flow'] ?? ''),
-            'format'   => formato_enlace($r, $ctx),   // siempre presente
-            'health'   => isset($r['health']) ? (string)$r['health'] : null,
-            'pass'     => !empty($r['archivePassword']) ? (string)$r['archivePassword'] : null,
-        ];
-        if (count($out) >= MAX_FUENTES) break;
+        $grupos[strtolower((string)($r['provider'] ?? 'x'))][] = $r;
+    }
+    $seen = []; $out = [];
+    while (count($out) < MAX_FUENTES) {
+        $alguna = false;
+        foreach (array_keys($grupos) as $prov) {
+            if (!$grupos[$prov]) continue;
+            $alguna = true;
+            $r = array_shift($grupos[$prov]);
+            $u = (string)($r['url'] ?? '');
+            if ($u === '' || isset($seen[$u])) continue;
+            $seen[$u] = true;
+            $size = isset($r['sizeBytes']) && is_numeric($r['sizeBytes']) && $r['sizeBytes'] > 0
+                ? round((float)$r['sizeBytes'] / 1073741824, 2) : null;
+            $out[] = [
+                'provider' => (string)($r['provider'] ?? ''),
+                'label'    => texto_visible((string)((string)($r['label'] ?? '') !== '' ? $r['label'] : ($r['provider'] ?? ''))),
+                'url'      => (string)$r['url'],
+                'sizeGb'   => $size,
+                'flow'     => (string)($r['flow'] ?? ''),
+                'format'   => formato_enlace($r, $ctx),   // siempre presente
+                'health'   => isset($r['health']) ? (string)$r['health'] : null,
+                'pass'     => !empty($r['archivePassword']) ? (string)$r['archivePassword'] : null,
+            ];
+            if (count($out) >= MAX_FUENTES) break;
+        }
+        if (!$alguna) break;
     }
 
     @mkdir(dirname($cache), 0775, true);
@@ -493,7 +508,9 @@ function fuentes_externas(string $id): array
 
 /**
  * Orden final de fuentes: ZSTD → releases propios → externos (los propios
- * priman), deduplicando por URL y por proveedor, con tope MAX_FUENTES.
+ * priman), deduplicando por URL, con tope MAX_FUENTES. Los propios admiten
+ * varios enlaces del mismo proveedor (variantes); los externos, además, no
+ * repiten un proveedor ya ofrecido: solo rellenan lo que falta.
  * @param array<int, array> $propias fuentes ya construidas por cargar_descargas()
  */
 function componer_fuentes(array $propias, ?array $zstd, string $id): array
@@ -506,12 +523,22 @@ function componer_fuentes(array $propias, ?array $zstd, string $id): array
         $seenP[strtolower((string)($r['provider'] ?? ''))] = true;
     }
 
-    foreach (array_merge($propias, fuentes_externas($id)) as $p) {
+    foreach ($propias as $p) {
+        if (count($res) >= MAX_FUENTES) break;
+        $u = (string)($p['url'] ?? '');
+        if ($u === '' || isset($seenU[$u])) continue;
+        $seenU[$u] = true;
+        $pr = strtolower((string)($p['provider'] ?? ''));
+        if ($pr !== '') $seenP[$pr] = true;
+        $res[] = $p;
+    }
+
+    foreach (fuentes_externas($id) as $p) {
         if (count($res) >= MAX_FUENTES) break;
         $u  = (string)($p['url'] ?? '');
         $pr = strtolower((string)($p['provider'] ?? ''));
         if ($u === '' || isset($seenU[$u])) continue;
-        if ($pr !== '' && isset($seenP[$pr])) continue;   // una por proveedor
+        if ($pr !== '' && isset($seenP[$pr])) continue;   // los externos solo rellenan hueco
         $seenU[$u] = true;
         if ($pr !== '') $seenP[$pr] = true;
         $res[] = $p;
