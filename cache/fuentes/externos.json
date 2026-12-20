@@ -1,6 +1,6 @@
 {
     "v": 1,
-    "generated": "2026-11-23T02:22:13+01:00",
+    "generated": "2026-12-20T05:00:00+01:00",
     "games": {
         "PPSA06488": [
             {
@@ -6410,6 +6410,18 @@
                 "pass": "DLPSGAME.COM",
                 "origin": "B",
                 "post": "https://dlpsgame.com/god-of-war-ragnarok-ps4-pkg/"
+            }
+        ],
+        "MWIV00001": [
+            {
+                "provider": "gofile.io",
+                "label": "Gofile",
+                "url": "https://gofile.io/d/I3SClbN9",
+                "format": "pkg",
+                "sizeGb": 66.22,
+                "pass": null,
+                "origin": "M",
+                "post": null
             }
         ]
     }
